@@ -1,0 +1,20 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Uncomment if using YouTube cookies.txt (ensure the file exists first
+    # so Docker does not create an empty directory at ./cookies.txt):
+    # volumes:
+    #   - ./cookies.txt:/app/cookies.txt:ro
+    # environment:
+    #   - YTDLP_COOKIES_FILE=/app/cookies.txt

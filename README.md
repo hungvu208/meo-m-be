@@ -52,6 +52,30 @@ python -m venv .venv
 .\.venv\Scripts\python.exe bot.py
 ```
 
+### 5. Chạy bằng Docker (tùy chọn)
+
+Đã có sẵn `Dockerfile`, `.dockerignore` và `compose.yaml` (cài sẵn `ffmpeg`, `libopus0`, `deno`, chạy với user không phải root).
+
+1. Tạo file `.env` từ `.env.example` và điền `DISCORD_TOKEN`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Build và chạy bằng Docker Compose:
+   ```bash
+   docker compose up -d --build
+   ```
+   Xem log:
+   ```bash
+   docker compose logs -f
+   ```
+   Hoặc chạy trực tiếp bằng `docker`:
+   ```bash
+   docker build -t meo-m-be .
+   docker run -d --name meo-m-be --restart unless-stopped --init --env-file .env meo-m-be
+   ```
+
+> **Dùng `cookies.txt` với Docker:** Tạo sẵn file `cookies.txt` ở thư mục gốc rồi bỏ comment phần `volumes` và `environment` trong `compose.yaml` (hoặc thêm `-v "$(pwd)/cookies.txt:/app/cookies.txt:ro" -e YTDLP_COOKIES_FILE=/app/cookies.txt` khi chạy `docker run`). Không dùng `YTDLP_COOKIES_FROM_BROWSER` bên trong container vì container không có trình duyệt.
+
 ---
 
 ## Danh sách lệnh

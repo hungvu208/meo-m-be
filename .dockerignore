@@ -1,0 +1,25 @@
+# Secrets and local state
+.env
+cookies.txt
+*.log
+
+# Python virtual environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Version control and Docker metadata
+.git/
+.gitignore
+.dockerignore
+Dockerfile
+compose.yaml
+compose.yml
+docker-compose.yaml
+docker-compose.yml
+
+# Local-only files
+.env.example
+README.md
+tests/
