@@ -1,0 +1,6 @@
+discord.py[voice]>=2.4.0
+yt-dlp[default]>=2025.1.15
+deno>=2.0.0
+imageio-ffmpeg>=0.5.1
+python-dotenv>=1.0.1
+audioop-lts>=0.2.1; python_version >= "3.13"
