@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 import discord
@@ -8,6 +9,8 @@ from .youtube import Track
 
 if TYPE_CHECKING:
     from .player import GuildMusicPlayer
+
+logger = logging.getLogger(__name__)
 
 MAX_VOLUME_PERCENT = 200
 DEFAULT_VOLUME_PERCENT = 50
@@ -129,8 +132,14 @@ class SearchSelectView(discord.ui.View):
         if self.message is not None:
             try:
                 await self.message.edit(view=self)
-            except discord.HTTPException:
+            except discord.NotFound:
                 pass
+            except discord.HTTPException as exc:
+                logger.warning(
+                    "Could not disable timed-out search view on message %s: %s",
+                    self.message.id,
+                    exc,
+                )
 
 
 class VolumeModal(discord.ui.Modal, title="🎚️ Chỉnh âm lượng bot"):
@@ -347,5 +356,12 @@ class PlayerControlView(discord.ui.View):
         if msg is not None and self.player.now_playing_view is self:
             try:
                 await msg.edit(view=self)
-            except discord.HTTPException:
+            except discord.NotFound:
                 pass
+            except discord.HTTPException as exc:
+                logger.warning(
+                    "Could not disable timed-out control view on message %s in guild %s: %s",
+                    msg.id,
+                    self.player.guild.id,
+                    exc,
+                )
