@@ -187,6 +187,8 @@ class MusicCog(commands.Cog, name="Music"):
                     f"🔎 Tìm thấy: **[{track.title}]({track.webpage_url})**\n🔗 {track.webpage_url}"
                 )
                 await player.enqueue(tracks, text_channel_id=ctx.channel.id)
+                if player.last_announce_error:
+                    await ctx.send(f"⚠️ {player.last_announce_error}", ephemeral=True)
         else:
             await player.enqueue(tracks, text_channel_id=ctx.channel.id)
             if was_active:
@@ -203,6 +205,8 @@ class MusicCog(commands.Cog, name="Music"):
             if first.thumbnail:
                 embed.set_thumbnail(url=first.thumbnail)
             await ctx.send(embed=embed)
+            if not was_active and player.last_announce_error:
+                await ctx.send(f"⚠️ {player.last_announce_error}", ephemeral=True)
 
     @commands.hybrid_command(
         name="search",
@@ -254,8 +258,15 @@ class MusicCog(commands.Cog, name="Music"):
             if interaction.message is not None:
                 try:
                     await interaction.message.edit(view=view)
-                except discord.HTTPException:
+                except discord.NotFound:
                     pass
+                except discord.HTTPException as exc:
+                    logger.warning(
+                        "Could not disable search view on message %s in guild %s: %s",
+                        interaction.message.id,
+                        ctx.guild.id,
+                        exc,
+                    )
 
             player = self.get_player(ctx.guild)
             was_active = player.current is not None or player.is_playing_or_paused
@@ -290,9 +301,18 @@ class MusicCog(commands.Cog, name="Music"):
                 if stream_task is not None:
                     try:
                         await stream_task
-                    except YouTubeError:
-                        pass
+                    except YouTubeError as exc:
+                        logger.debug(
+                            "Pre-resolve stream failed for %s; play_next will retry: %s",
+                            selected.webpage_url,
+                            exc,
+                        )
                 await player.enqueue([selected], text_channel_id=ctx.channel.id)
+                if player.last_announce_error:
+                    await interaction.followup.send(
+                        f"⚠️ {player.last_announce_error}",
+                        ephemeral=True,
+                    )
 
         view = SearchSelectView(
             author_id=ctx.author.id,

@@ -211,6 +211,7 @@ class GuildMusicPlayer:
         self.text_channel_id: int | None = None
         self.now_playing_message: discord.Message | None = None
         self.now_playing_view: PlayerControlView | None = None
+        self.last_announce_error: str | None = None
 
         self._lock = asyncio.Lock()
         self._suppress_after = False
@@ -271,6 +272,7 @@ class GuildMusicPlayer:
         async with self._lock:
             self.queue.extend(tracks)
             if self.current is None and not self.is_playing_or_paused:
+                self.last_announce_error = None
                 should_start = True
         if should_start:
             await self.play_next()
@@ -325,8 +327,15 @@ class GuildMusicPlayer:
         if old_msg is not None and old_msg.id != message.id:
             try:
                 await old_msg.edit(view=None)
-            except discord.HTTPException:
+            except discord.NotFound:
                 pass
+            except discord.HTTPException as exc:
+                logger.warning(
+                    "Could not clear controls on previous Now Playing message %s in guild %s: %s",
+                    old_msg.id,
+                    self.guild.id,
+                    exc,
+                )
 
     async def refresh_now_playing(self) -> None:
         msg = self.now_playing_message
@@ -341,8 +350,15 @@ class GuildMusicPlayer:
                 await msg.edit(embed=embed, view=view)
             else:
                 await msg.edit(embed=embed)
-        except discord.HTTPException:
+        except discord.NotFound:
             pass
+        except discord.HTTPException as exc:
+            logger.warning(
+                "Could not refresh Now Playing message %s in guild %s: %s",
+                msg.id,
+                self.guild.id,
+                exc,
+            )
 
     def set_loop_mode(self, mode: LoopMode) -> LoopMode:
         self.loop_mode = mode
@@ -395,8 +411,13 @@ class GuildMusicPlayer:
             if channel is not None:
                 try:
                     await channel.send(reason)
-                except discord.HTTPException:
-                    pass
+                except discord.HTTPException as exc:
+                    logger.warning(
+                        "Could not send disconnect message in guild %s (channel %s): %s",
+                        self.guild.id,
+                        self.text_channel_id,
+                        exc,
+                    )
 
     async def _clear_now_playing_controls(self) -> None:
         msg = self.now_playing_message
@@ -408,8 +429,15 @@ class GuildMusicPlayer:
         if msg is not None:
             try:
                 await msg.edit(view=None)
-            except discord.HTTPException:
+            except discord.NotFound:
                 pass
+            except discord.HTTPException as exc:
+                logger.warning(
+                    "Could not clear Now Playing controls on message %s in guild %s: %s",
+                    msg.id,
+                    self.guild.id,
+                    exc,
+                )
 
     def _after_playback(self, error: Exception | None) -> None:
         source = self._active_source
@@ -495,8 +523,13 @@ class GuildMusicPlayer:
                     await channel.send(
                         f"⚠️ Không phát được âm thanh cho bài trước đó (FFmpeg dừng sớm).{detail}"
                     )
-                except discord.HTTPException:
-                    pass
+                except discord.HTTPException as exc:
+                    logger.warning(
+                        "Could not send playback error notice in guild %s (channel %s): %s",
+                        self.guild.id,
+                        self.text_channel_id,
+                        exc,
+                    )
 
         await self.play_next()
 
@@ -504,6 +537,11 @@ class GuildMusicPlayer:
         async with self._lock:
             vc = self.voice_client
             if vc is None or not vc.is_connected():
+                logger.warning(
+                    "Skipping play_next in guild %s: voice client is not connected (queued=%d)",
+                    self.guild.id,
+                    len(self.queue),
+                )
                 self.current = None
                 return
 
@@ -522,13 +560,23 @@ class GuildMusicPlayer:
                             await channel.send(
                                 f"⚠️ Không thể phát **{next_track.title}** ({next_track.webpage_url}): {exc}"
                             )
-                        except discord.HTTPException:
-                            pass
+                        except discord.HTTPException as send_exc:
+                            logger.warning(
+                                "Could not send stream error notice in guild %s (channel %s): %s",
+                                self.guild.id,
+                                self.text_channel_id,
+                                send_exc,
+                            )
                     continue
 
                 # Re-check connection after async yt-dlp call.
                 vc = self.voice_client
                 if vc is None or not vc.is_connected():
+                    logger.warning(
+                        "Aborting playback in guild %s for %r: voice client disconnected during stream lookup",
+                        self.guild.id,
+                        next_track.title,
+                    )
                     self.current = None
                     return
 
@@ -574,8 +622,13 @@ class GuildMusicPlayer:
                             await channel.send(
                                 f"⚠️ Lỗi trình phát FFmpeg khi phát **{next_track.title}**: `{exc}`"
                             )
-                        except discord.HTTPException:
-                            pass
+                        except discord.HTTPException as send_exc:
+                            logger.warning(
+                                "Could not send FFmpeg error notice in guild %s (channel %s): %s",
+                                self.guild.id,
+                                self.text_channel_id,
+                                send_exc,
+                            )
                     continue
 
                 await self._announce_now_playing(next_track)
@@ -588,8 +641,15 @@ class GuildMusicPlayer:
 
     async def _announce_now_playing(self, track: Track) -> None:
         await self._clear_now_playing_controls()
+        self.last_announce_error = None
         channel = self._get_text_channel()
         if channel is None:
+            self.last_announce_error = "Không tìm thấy kênh văn bản để gửi bảng điều khiển."
+            logger.warning(
+                "Could not announce Now Playing in guild %s: text channel %s not found",
+                self.guild.id,
+                self.text_channel_id,
+            )
             return
         embed = build_now_playing_embed(
             track,
@@ -602,5 +662,24 @@ class GuildMusicPlayer:
         try:
             self.now_playing_message = await channel.send(embed=embed, view=view)
             self.now_playing_view = view
+        except discord.Forbidden as exc:
+            view.stop()
+            self.last_announce_error = (
+                "Bot thiếu quyền gửi embed/nút trong kênh này "
+                "(cần `View Channel`, `Send Messages`, `Embed Links`, `Read Message History`)."
+            )
+            logger.warning(
+                "Missing permissions sending Now Playing message in guild %s (channel %s): %s",
+                self.guild.id,
+                self.text_channel_id,
+                exc,
+            )
         except discord.HTTPException as exc:
-            logger.debug("Could not send Now Playing message: %s", exc)
+            view.stop()
+            self.last_announce_error = f"Không gửi được bảng điều khiển: {exc}"
+            logger.warning(
+                "Could not send Now Playing message in guild %s (channel %s): %s",
+                self.guild.id,
+                self.text_channel_id,
+                exc,
+            )
